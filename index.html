@@ -698,7 +698,7 @@ let db;
 try{db=JSON.parse(localStorage.getItem(KEY))||empty()}catch(e){storageOK=false;db=empty()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){storageOK=false}PWA.mirror(db)}
 const IN_CLAUDE=false;
-const APP_VERSION='22 décembre 2026, mise à jour 2';
+const APP_VERSION='22 décembre 2026, mise à jour 3';
 // Fusion d'une sauvegarde avec les données présentes : sans perte ni doublon.
 // Un même patient saisi séparément (même nom, même prénom, date de naissance compatible) devient une seule fiche.
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
@@ -765,7 +765,7 @@ function vHome(){
   <div class="row between" style="margin-bottom:18px"><h1>Patients</h1><button class="btn pri" data-act="newP">Nouveau patient</button></div>
   ${db.patients.length?`<input type="search" id="search" placeholder="Rechercher un patient" value="${esc(S.q)}" style="margin-bottom:16px">
   <div class="grid plist">${ps.map(p=>{const ns=db.suivis.filter(s=>s.pid===p.id);return `<div class="card" data-act="patient" data-id="${p.id}" tabindex="0" role="button">
-   <h3>${esc(p.nom.toUpperCase())} ${esc(p.prenom)}</h3><div class="mut small">${[age(p.naissance),p.sport,pathoOf(p)].filter(Boolean).map(esc).join(' · ')}</div>
+   <h3>${esc(p.nom.toUpperCase())} ${esc(p.prenom)}</h3><div class="mut small">${[age(p.naissance),pathoOf(p)].filter(Boolean).map(esc).join(' · ')}</div>
    <div class="row small" style="margin-top:10px;gap:6px">${ns.map(s=>`<span class="tag">${esc(ZONES[s.zone].n)}${s.cote?' '+side(s.cote):''}</span>`).join('')||'<span class="mut">Aucun suivi</span>'}</div>
    <div class="mut small" style="margin-top:8px">Dernière passation : ${last(p)}</div></div>`}).join('')||'<p class="mut">Aucun patient ne correspond.</p>'}</div>`
   :`<div class="empty"><h2>Aucun patient pour l'instant</h2><p class="mut">Créez une fiche, choisissez la zone sur la silhouette, puis la pathologie : l'application propose les questionnaires adaptés.</p><button class="btn pri" data-act="newP">Créer la première fiche</button></div>`}
