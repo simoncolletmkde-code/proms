@@ -1,6 +1,6 @@
 // Service worker : l'application fonctionne hors ligne. Réseau d'abord (pour recevoir les mises à jour),
 // copie locale si pas de connexion.
-const CACHE='proms-9de183a30e';
+const CACHE='proms-6528aa1cd5';
 const FILES=['./','index.html','manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});

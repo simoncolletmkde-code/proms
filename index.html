@@ -616,6 +616,30 @@ Object.assign(Q.HAGOS,{items:it,official:'Version française validée (2018), fo
  series:[['S','Symptômes'],['P','Douleurs'],['A','Fonction physique (AVQ)'],['SP','Aptitudes fonctionnelles (sport)'],['PA','Pratique activité physique'],['Q','Qualité de vie']].map(([k,l])=>({k,l,min:0,max:100,b:'h'}))});
 })();
 
+// ===== VISA-H : texte officiel de la version française (Locquet et al., 2019), formulaire fourni par Simon =====
+// Question 8 : plusieurs lignes valent le même nombre de points. Un décalage infime (0,0001) les distingue à l'écran ; le total est arrondi.
+(()=>{const D=S10('Douleur très sévère','Aucune douleur');
+Q.VISAH={n:'VISA-H',full:'Échelle d\'évaluation pour la tendinopathie proximale des ischio-jambiers',lic:'libre',mode:'items',
+  official:'Version française validée (Locquet et al., 2019).',
+  info:'Pour CHAQUE question, merci de cocher LA phrase qui décrit le MIEUX vos symptômes. Question 8 : une seule réponse, dans la partie 8A, 8B ou 8C qui correspond.',
+  sport:'Les questions 3, 4, 7 et 8 portent sur la course et la pratique sportive : à interpréter selon le niveau habituel du patient.',
+  series:[{k:'tot',l:'Score',min:0,max:100,b:'h',mcid:22}],
+  items:[{t:'Pendant combien de minutes pouvez-vous rester assis, pouvez-vous conduire une voiture sans douleur ?',...S10('Zéro minute','100 minutes')},
+    {t:'Quelle douleur ressentez-vous durant ou immédiatement après un étirement de l\'arrière de votre cuisse en gardant le genou tendu ?',...D},
+    {t:'Quelle douleur ressentez-vous durant ou directement après la course à pied ?',...D},
+    {t:'Quelle douleur ressentez-vous durant ou directement après un sprint ?',...D},
+    {t:'Quelle douleur ressentez-vous durant ou immédiatement après une fente avant en charge complète du poids du corps ?',...D},
+    {t:'Quelle douleur ressentez-vous durant ou immédiatement après avoir soulevé un objet posé au sol ?',...D},
+    {t:'Pratiquez-vous actuellement un sport ou toute autre activité physique ?',o:ov(['Pas du tout',0],['Entraînement modifié et compétition modifiée',4],['Entraînement normal et compétition à un niveau inférieur',7],['Compétition à un même niveau',10])},
+    {t:'Combien de temps pouvez-vous pratiquer votre sport ? 8A si vous ne ressentez aucune douleur à la pratique sportive, 8B si vous ressentez une douleur à la pratique sportive sans devoir l\'interrompre, 8C si vous devez interrompre votre pratique sportive en raison d\'une douleur.',o:ov(
+      ['8A Aucune douleur : 0 à 20 min',0],['8A Aucune douleur : 21 à 40 min',7],['8A Aucune douleur : 41 à 60 min',14],['8A Aucune douleur : 61 à 90 min',21],['8A Aucune douleur : > 90 min',30],
+      ['8B Douleur sans interrompre : 0 à 15 min',0.0001],['8B Douleur sans interrompre : 16 à 30 min',4],['8B Douleur sans interrompre : 31 à 45 min',10],['8B Douleur sans interrompre : 46 à 60 min',14.0001],['8B Douleur sans interrompre : > 60 min',20],
+      ['8C Douleur qui interrompt : 0 min',0.0002],['8C Douleur qui interrompt : 1 à 10 min',2],['8C Douleur qui interrompt : 11 à 20 min',5],['8C Douleur qui interrompt : 21 à 30 min',7.0001],['8C Douleur qui interrompt : > 30 min',10.0001])}],
+  score:a=>a.every(num)?{tot:Math.round(sum(a))}:{}};
+// Toujours ajouter en fin de liste : les suivis enregistrés repèrent la pathologie par sa position.
+ZONES.hanche.p.push({n:'Tendinopathie proximale des ischio-jambiers',sport:true,q:[['VISAH','s'],['LEFS','c']]});
+})();
+
 </script>
 <script>
 // Couche « application autonome » : stockage durable sur l'appareil, points de restauration,
@@ -857,7 +881,7 @@ let db;
 try{db=JSON.parse(localStorage.getItem(KEY))||empty()}catch(e){storageOK=false;db=empty()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){storageOK=false}PWA.mirror(db)}
 const IN_CLAUDE=false;
-const APP_VERSION='22 décembre 2026, mise à jour 4';
+const APP_VERSION='22 décembre 2026, mise à jour 5';
 // Fusion d'une sauvegarde avec les données présentes : sans perte ni doublon.
 // Un même patient saisi séparément (même nom, même prénom, date de naissance compatible) devient une seule fiche.
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
