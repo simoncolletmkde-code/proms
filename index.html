@@ -698,7 +698,7 @@ let db;
 try{db=JSON.parse(localStorage.getItem(KEY))||empty()}catch(e){storageOK=false;db=empty()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){storageOK=false}PWA.mirror(db)}
 const IN_CLAUDE=false;
-const APP_VERSION='22 décembre 2026';
+const APP_VERSION='22 décembre 2026, mise à jour 2';
 // Fusion d'une sauvegarde avec les données présentes : sans perte ni doublon.
 // Un même patient saisi séparément (même nom, même prénom, date de naissance compatible) devient une seule fiche.
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
@@ -740,6 +740,9 @@ const r1=v=>v==null?'–':(Math.round(v*10)/10).toLocaleString('fr-FR');
 const age=b=>{if(!b)return'';const d=new Date(b+'T12:00:00'),n=new Date();let a=n.getFullYear()-d.getFullYear();if(n.getMonth()<d.getMonth()||(n.getMonth()==d.getMonth()&&n.getDate()<d.getDate()))a--;return a+' ans'};
 const P=id=>db.patients.find(p=>p.id===id);
 const SU=id=>db.suivis.find(s=>s.id===id);
+// Pathologie affichée : celle notée dans la fiche, sinon celles des suivis du patient.
+const pathoSuivis=pid=>[...new Set(db.suivis.filter(s=>s.pid===pid&&s.patho&&s.patho!=='Autre pathologie').map(s=>s.patho))].join(', ');
+const pathoOf=p=>p.patho||pathoSuivis(p.id);
 const side=c=>({D:'droit',G:'gauche',B:'bilatéral'}[c]||'');
 const LIC={libre:['ok','Libre'],verif:['ver','Licence à vérifier'],payant:['lic','Licence logicielle payante']};
 const ROLE={s:'Socle',c:'Complément',d:'Bilan initial'};
@@ -762,7 +765,7 @@ function vHome(){
   <div class="row between" style="margin-bottom:18px"><h1>Patients</h1><button class="btn pri" data-act="newP">Nouveau patient</button></div>
   ${db.patients.length?`<input type="search" id="search" placeholder="Rechercher un patient" value="${esc(S.q)}" style="margin-bottom:16px">
   <div class="grid plist">${ps.map(p=>{const ns=db.suivis.filter(s=>s.pid===p.id);return `<div class="card" data-act="patient" data-id="${p.id}" tabindex="0" role="button">
-   <h3>${esc(p.nom.toUpperCase())} ${esc(p.prenom)}</h3><div class="mut small">${esc(age(p.naissance))}${p.sport?' · '+esc(p.sport):''}</div>
+   <h3>${esc(p.nom.toUpperCase())} ${esc(p.prenom)}</h3><div class="mut small">${[age(p.naissance),p.sport,pathoOf(p)].filter(Boolean).map(esc).join(' · ')}</div>
    <div class="row small" style="margin-top:10px;gap:6px">${ns.map(s=>`<span class="tag">${esc(ZONES[s.zone].n)}${s.cote?' '+side(s.cote):''}</span>`).join('')||'<span class="mut">Aucun suivi</span>'}</div>
    <div class="mut small" style="margin-top:8px">Dernière passation : ${last(p)}</div></div>`}).join('')||'<p class="mut">Aucun patient ne correspond.</p>'}</div>`
   :`<div class="empty"><h2>Aucun patient pour l'instant</h2><p class="mut">Créez une fiche, choisissez la zone sur la silhouette, puis la pathologie : l'application propose les questionnaires adaptés.</p><button class="btn pri" data-act="newP">Créer la première fiche</button></div>`}
@@ -778,13 +781,14 @@ function patientForm(p={}){return `<form id="pform" class="card"><h2 style="marg
  <div><label class="f" for="f-prof">Profession</label><input type="text" id="f-prof" value="${esc(p.prof)}"></div>
  <div><label class="f" for="f-sport">Sport pratiqué</label><input type="text" id="f-sport" placeholder="ex. football, course à pied" value="${esc(p.sport)}"></div>
  <div><label class="f" for="f-niv">Niveau sportif</label><select id="f-niv">${['','Loisir','Compétition régionale','Compétition nationale ou plus'].map(x=>`<option ${p.niveau===x?'selected':''}>${x}</option>`).join('')}</select></div>
+ <div><label class="f" for="f-patho">Pathologie</label><input type="text" id="f-patho" list="l-patho" autocomplete="off" placeholder="${esc((p.id&&pathoSuivis(p.id))||'ex. entorse de cheville droite')}" value="${esc(p.patho)}"><datalist id="l-patho">${[...new Set(Object.values(ZONES).flatMap(z=>z.p.map(x=>x.n)))].map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>${p.id&&pathoSuivis(p.id)?'<div class="mut small" style="margin-top:4px">Si vous laissez ce champ vide, l\'accueil affiche la pathologie des suivis.</div>':''}</div>
  </div><div style="margin-top:14px"><label class="f" for="f-notes">Notes</label><textarea id="f-notes" rows="3">${esc(p.notes)}</textarea></div>
  <div class="row" style="margin-top:16px"><button class="btn pri" type="submit">Enregistrer</button><button class="btn" type="button" data-act="${p.id?'patient':'home'}" data-id="${p.id||''}">Annuler</button></div></form>`}
 
 function vPatient(){const p=P(S.pid);if(!p)return go('home');
   const ss=db.suivis.filter(s=>s.pid===p.id).sort((a,b)=>b.start.localeCompare(a.start));
   return `<div class="row between"><div><h1>${esc(p.prenom)} ${esc(p.nom.toUpperCase())}</h1>
-   <p class="mut" style="margin:6px 0 0">${[age(p.naissance),p.sexe,p.prof,p.sport&&('Sport : '+p.sport+(p.niveau?' ('+p.niveau.toLowerCase()+')':''))].filter(Boolean).map(esc).join(' · ')||'Fiche sans détail'}</p>
+   <p class="mut" style="margin:6px 0 0">${[age(p.naissance),p.sexe,p.prof,p.sport&&('Sport : '+p.sport+(p.niveau?' ('+p.niveau.toLowerCase()+')':'')),p.patho&&('Pathologie : '+p.patho)].filter(Boolean).map(esc).join(' · ')||'Fiche sans détail'}</p>
    ${p.notes?`<p class="small" style="margin:6px 0 0;white-space:pre-wrap">${esc(p.notes)}</p>`:''}</div>
    <div class="row"><button class="btn sm" data-act="editP">Modifier</button><button class="btn sm del" data-act="delP">Supprimer</button></div></div>
   <div class="row between" style="margin:30px 0 14px"><h2>Suivis</h2><button class="btn pri" data-act="newS">Nouveau suivi</button></div>
@@ -916,7 +920,7 @@ function render(){crumb();const app=$('#app');chartRO.disconnect();
   if(S.view==='fill')live();
   const sr=$('#search');if(sr)sr.oninput=e=>{S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('#search');n.focus();n.setSelectionRange(pos,pos)};
   const pf=$('#pform');if(pf)pf.onsubmit=e=>{e.preventDefault();const val=id=>$('#'+id).value.trim();
-    const d={nom:val('f-nom'),prenom:val('f-prenom'),naissance:$('#f-nais').value,sexe:$('#f-sexe').value,prof:val('f-prof'),sport:val('f-sport'),niveau:$('#f-niv').value,notes:$('#f-notes').value};
+    const d={nom:val('f-nom'),prenom:val('f-prenom'),naissance:$('#f-nais').value,sexe:$('#f-sexe').value,prof:val('f-prof'),sport:val('f-sport'),niveau:$('#f-niv').value,patho:val('f-patho'),notes:$('#f-notes').value};
     let p=S.pid&&P(S.pid);if(p)Object.assign(p,d);else{p={id:uid(),created:today(),...d};db.patients.push(p)}save();go('patient',{pid:p.id})}}
 
 function modal(html){$('#modal').innerHTML=`<div class="modal" data-act="mclose"><div class="card" onclick="const b=event.target.closest('[data-act]');if(!b||b.classList.contains('modal'))event.stopPropagation()">${html}</div></div>`}
