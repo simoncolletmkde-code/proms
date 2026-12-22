@@ -163,6 +163,9 @@ const S10=(lo,hi)=>({scale:[lo,hi]});
 const ACL_ANCH=[['Pas du tout confiant','Totalement confiant'],['Extrêmement probable','Pas du tout probable'],['Extrêmement nerveux','Pas du tout nerveux'],['Pas du tout confiant','Totalement confiant'],['Pas du tout confiant','Totalement confiant'],['Extrêmement frustré','Pas du tout frustré'],['Extrêmement craintif','Pas du tout craintif'],['Pas du tout confiant','Totalement confiant'],['Extrêmement peur','Pas du tout peur'],['Tout le temps','Jamais'],['Pas du tout confiant','Totalement confiant'],['Pas du tout détendu','Totalement détendu']];
 const ACL_T=['Êtes-vous confiant de pouvoir pratiquer votre sport au même niveau qu\'avant ?','Pensez-vous risquer de vous blesser à nouveau au genou en pratiquant votre sport ?','Êtes-vous nerveux à l\'idée de pratiquer votre sport ?','Êtes-vous confiant que votre genou ne lâchera pas pendant votre sport ?','Êtes-vous confiant de pouvoir pratiquer votre sport sans vous soucier de votre genou ?','Êtes-vous frustré de devoir tenir compte de votre genou dans votre sport ?','Craignez-vous de vous blesser à nouveau au genou en pratiquant votre sport ?','Êtes-vous confiant que votre genou supportera les contraintes ?','Avez-vous peur de vous blesser accidentellement au genou pendant votre sport ?','L\'idée de devoir subir une nouvelle chirurgie et rééducation vous empêche-t-elle de pratiquer votre sport ?','Êtes-vous confiant en votre capacité à bien performer dans votre sport ?','Vous sentez-vous détendu à l\'idée de pratiquer votre sport ?'];
 const VISA8=ov(['Je n\'en fais pas (0 min)',0],['Sans douleur : 1 à 10 min',7],['Sans douleur : 11 à 20 min',14],['Sans douleur : 21 à 30 min',21],['Sans douleur : plus de 30 min',30],['Douleur sans arrêt : 1 à 10 min',4],['Douleur sans arrêt : 11 à 20 min',10],['Douleur sans arrêt : 21 à 30 min',14],['Douleur sans arrêt : plus de 30 min',20],['Douleur qui oblige à arrêter : 1 à 10 min',2],['Douleur qui oblige à arrêter : 11 à 20 min',5],['Douleur qui oblige à arrêter : 21 à 30 min',7],['Douleur qui oblige à arrêter : plus de 30 min',10]);
+// VISA-P : durées plus courtes que le VISA-A, mêmes points (formulaire anglais ; sa tranche « 7-15 min » chevauche « 6-10 », d'où 11 à 15 ici).
+// Un décalage infime (0,0001) distingue à l'écran les lignes de même valeur ; le total est arrondi.
+const VISA8P=ov(['Je n\'en fais pas (0 min)',0],['Sans douleur : 1 à 5 min',7],['Sans douleur : 6 à 10 min',14],['Sans douleur : 11 à 15 min',21],['Sans douleur : plus de 15 min',30],['Douleur sans arrêt : 1 à 5 min',4],['Douleur sans arrêt : 6 à 10 min',10],['Douleur sans arrêt : 11 à 15 min',14.0001],['Douleur sans arrêt : plus de 15 min',20],['Douleur qui oblige à arrêter : 1 à 5 min',2],['Douleur qui oblige à arrêter : 6 à 10 min',5],['Douleur qui oblige à arrêter : 11 à 15 min',7.0001],['Douleur qui oblige à arrêter : plus de 15 min',10.0001]);
 const VISA7=ov(['Pas du tout',0],['Entraînement et/ou compétition adaptés',4],['Entraînement complet, compétition sous le niveau antérieur',7],['Compétition au même niveau ou plus',10]);
 const AGREE4=ov(['Pas du tout d\'accord',1],['Plutôt pas d\'accord',2],['Plutôt d\'accord',3],['Tout à fait d\'accord',4]);
 const FAAM_O=ov(['Aucune difficulté',4],['Légère',3],['Modérée',2],['Extrême',1],['Incapable',0],['Non applicable','na']);
@@ -246,8 +249,8 @@ VISAP:{n:'VISA-P',full:'Victorian Institute of Sport Assessment – Patellaire',
     {t:'Avez-vous des difficultés à vous accroupir ?',...S10('Incapable','Aucune difficulté')},
     {t:'Avez-vous mal pendant ou juste après 10 sauts sur une jambe ?',...S10('Douleur forte','Aucune douleur')},
     {t:'Pratiquez-vous actuellement un sport ou une activité physique ?',o:VISA7},
-    {t:'Combien de temps pouvez-vous pratiquer votre activité ? (choisir la ligne qui correspond)',o:VISA8}],
-  score:a=>a.every(num)?{tot:sum(a)}:{}},
+    {t:'Combien de temps pouvez-vous pratiquer votre activité ? (choisir la ligne qui correspond)',o:VISA8P}],
+  score:a=>a.every(num)?{tot:Math.round(sum(a))}:{}},
 ACLRSI:{n:'ACL-RSI',full:'Anterior Cruciate Ligament – Return to Sport after Injury',lic:'libre',mode:'items',sport:'Mesure la préparation psychologique au retour au sport après rupture ou reconstruction du LCA.',
   series:[{k:'tot',l:'Score',min:0,max:100,b:'h'}],
   items:ACL_T.map((t,i)=>({t,...S10(...ACL_ANCH[i])})),
@@ -881,7 +884,7 @@ let db;
 try{db=JSON.parse(localStorage.getItem(KEY))||empty()}catch(e){storageOK=false;db=empty()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){storageOK=false}PWA.mirror(db)}
 const IN_CLAUDE=false;
-const APP_VERSION='22 décembre 2026, mise à jour 5';
+const APP_VERSION='22 décembre 2026, mise à jour 6';
 // Fusion d'une sauvegarde avec les données présentes : sans perte ni doublon.
 // Un même patient saisi séparément (même nom, même prénom, date de naissance compatible) devient une seule fiche.
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
