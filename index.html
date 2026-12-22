@@ -28,7 +28,7 @@ body{padding-top:env(safe-area-inset-top)}
    COLOUR and TYPE: blanc, bleu nuit #15324f en bandeau, corail #e4572e pour l'action ; Public Sans
    LAYOUT: bandeau patient en haut, contenu en une colonne calme, grilles qui s'empilent sous 600px */
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1620);--ink:light-dark(#14212e,#e8eef4);--mut:light-dark(#5a6878,#98a6b5);--line:light-dark(#dfe5eb,#26323f);--soft:light-dark(#f3f6f9,#152130);--band:light-dark(#15324f,#0a1825);--acc:light-dark(#d9481f,#f06a43);--accInk:#fff;--blue:light-dark(#1d5f96,#6aaef0);--good:light-dark(#0a7d1f,#3ccf5a);--bad:light-dark(#c0322f,#f07170);--warn:light-dark(#9a6200,#f2b63c);
---s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);--s5:light-dark(#ee7fac,#e24d8b)}
+--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);--s5:light-dark(#ee7fac,#e24d8b);--s6:light-dark(#7a5af0,#8f6ff0)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Public Sans",system-ui,sans-serif;overflow-x:clip}
@@ -662,8 +662,8 @@ async function makeFile(db,pass){const d=day();
     return new File([JSON.stringify(await encrypt(JSON.stringify(db),pass))],'proms-sauvegarde-'+d+'-protegee.json',{type:'application/json'})}
   return new File([JSON.stringify(db)],'proms-sauvegarde-'+d+'.json',{type:'application/json'})}
 // Sur tablette/téléphone : feuille de partage (« Enregistrer dans Fichiers » > iCloud Drive). Ailleurs : téléchargement.
-async function deliver(file){
-  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Sauvegarde PROMs'});return'shared'}
+async function deliver(file,opts={title:'Sauvegarde PROMs'}){
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],...opts});return'shared'}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);return'downloaded'}
 const markBackup=()=>setMeta({lastBackup:Date.now()});
@@ -690,6 +690,165 @@ return{meta,mirror,recover,snapNow,snaps,makeFile,deliver,markBackup,parse,banne
 
 </script>
 <script>
+// Bilan patient en PDF : fichier écrit directement ici, sur l'appareil, sans bibliothèque ni envoi en ligne.
+// (window.print() ne fait rien dans une app iPad ouverte depuis l'écran d'accueil, d'où un vrai fichier PDF.)
+// BILAN.make(d) renvoie les octets du PDF (Uint8Array).
+// d = {patient:{nom,prenom,naissance,age,sexe,prof,sport,patho}, date, pro, dest, conclusion,
+//      suivis:[{titre,sousTitre,qs:[{q,es}]}]} avec q = définition du questionnaire, es = passations triées par date.
+window.BILAN=(function(){
+// Largeurs des caractères 32 à 255 (Helvetica et Helvetica gras, codage WinAnsi), en millièmes de corps.
+const WR=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,350,556,350,222,556,333,1000,556,556,333,1000,667,333,1000,350,611,350,350,222,222,333,333,350,556,1000,333,1000,500,333,944,350,500,667,278,333,556,556,556,556,260,556,333,737,370,556,584,333,737,333,400,584,333,333,333,556,537,278,333,333,365,556,834,834,834,611,667,667,667,667,667,667,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,500,556,556,556,556,278,278,278,278,556,556,556,556,556,556,556,584,611,556,556,556,556,500,556,500],WB=[278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584,350,556,350,278,556,500,1000,556,556,333,1000,667,333,1000,350,611,350,350,278,278,500,500,350,556,1000,333,1000,556,333,944,350,500,667,278,333,556,556,556,556,280,556,333,737,370,556,584,333,737,333,400,584,333,333,333,611,556,278,333,333,365,556,834,834,834,611,722,722,722,722,722,722,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,556,556,556,556,556,278,278,278,278,611,611,611,611,611,611,611,584,611,611,611,611,611,556,611,556];
+// ---- Texte : codage WinAnsi, avec remplacement des caractères absents des polices standard ----
+const CP={'€':128,'‚':130,'ƒ':131,'„':132,'…':133,'†':134,'‡':135,'ˆ':136,'‰':137,'Š':138,'‹':139,'Œ':140,'Ž':142,'‘':145,'’':146,'“':147,'”':148,'•':149,'–':150,'—':151,'˜':152,'™':153,'š':154,'›':155,'œ':156,'ž':158,'Ÿ':159};
+const SUB={'≥ ':'à partir de ','≤ ':'jusqu\'à ','≥':'à partir de ','≤':'jusqu\'à ','−':'–','\u202f':'\u00a0','\u2009':' ','ł':'l','Ł':'L','đ':'d','Đ':'D','ı':'i','ő':'ö','Ő':'Ö','ű':'ü','Ű':'Ü','→':'>','\t':' '};
+function enc(s){s=String(s??'').normalize('NFC');for(const k in SUB)s=s.split(k).join(SUB[k]);let r='';
+  for(const ch of s){const c=ch.codePointAt(0);
+    if((c>=32&&c<127)||(c>=160&&c<256))r+=String.fromCharCode(c);
+    else if(CP[ch])r+=String.fromCharCode(CP[ch]);
+    else{const b=ch.normalize('NFD').replace(/[\u0300-\u036f]/g,'');if(b!==ch)r+=enc(b);else if(c>=32&&!(c>=0x300&&c<0x370)&&c!==0xfe0f&&c!==0x200d)r+='?'}}
+  return r}
+const width=(s,size,bold)=>{let w=0;const T=bold?WB:WR;for(let i=0;i<s.length;i++)w+=T[s.charCodeAt(i)-32]||0;return w*size/1000};
+// Coupe un texte déjà codé en lignes ; un mot plus long que la ligne est coupé.
+function wrap(s,size,bold,max){const out=[];
+  for(const par of s){let line='';
+    for(let w of par.split(' ')){
+      if(line&&width(line+' '+w,size,bold)>max){out.push(line);line=''}
+      while(width(w,size,bold)>max&&w.length>1){let n=w.length-1;while(n>1&&width(w.slice(0,n),size,bold)>max)n--;out.push(w.slice(0,n));w=w.slice(n)}
+      line=line?line+' '+w:w}
+    out.push(line)}
+  return out}
+const lines=(s,size,bold,max)=>wrap(String(s??'').split(/\r?\n/).map(enc),size,bold,max);
+
+// ---- Mise en page ----
+const PW=595.28,PH=841.89,ML=42,MR=42,MT=40,MB=46,CW=PW-ML-MR;
+const INK='#14212e',MUT='#55636f',LINE='#d3dbe3',SOFT='#f3f6f9',NAVY='#15324f',GOOD='#0a7d1f',BAD='#c0322f',WARN='#9a6200';
+const COL=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#7a5af0'];
+const rgb=h=>[1,3,5].map(i=>(parseInt(h.slice(i,i+2),16)/255).toFixed(3)).join(' ');
+const n2=v=>(Math.round(v*100)/100).toString();
+const fd=s=>s?s.split('-').reverse().join('/'):'';
+const fdc=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(2,4):'';
+const r1=v=>v==null?'–':(Math.round(v*10)/10).toLocaleString('fr-FR');
+// Index sur une petite étendue (EQ-5D) : deux décimales, sinon une.
+const rv=(v,g)=>v!=null&&g.max-g.min<=2?(Math.round(v*100)/100).toLocaleString('fr-FR'):r1(v);
+const ts=s=>new Date(s+'T12:00:00').getTime();
+
+function make(d){
+  const pages=[];let c,y;
+  const page=()=>{c=[];pages.push(c);y=MT};
+  // Repère : y descend depuis le haut de la page.
+  const text=(s,x,yy,size,o={})=>{const e=o.raw?s:enc(s);const w=width(e,size,o.b);const xx=o.al==='r'?x-w:o.al==='c'?x-w/2:x;
+    c.push(`BT /${o.b?'F2':'F1'} ${size} Tf ${rgb(o.c||INK)} rg ${n2(xx)} ${n2(PH-yy)} Td (${e.replace(/[\\()]/g,'\\$&')}) Tj ET`);return w};
+  const line=(x1,y1,x2,y2,col,w=.6,dash)=>c.push(`${dash?'['+dash+'] 0 d ':''}${rgb(col)} RG ${w} w ${n2(x1)} ${n2(PH-y1)} m ${n2(x2)} ${n2(PH-y2)} l S${dash?' [] 0 d':''}`);
+  const rect=(x,yy,w,h,col)=>c.push(`${rgb(col)} rg ${n2(x)} ${n2(PH-yy-h)} ${n2(w)} ${n2(h)} re f`);
+  const poly=(p,col,o={})=>c.push(`${rgb(col)} ${o.stroke?'RG':'rg'} ${o.stroke?(o.w||1.4)+' w 1 j 1 J ':''}${p.map((q,i)=>n2(q[0])+' '+n2(PH-q[1])+(i?' l':' m')).join(' ')} ${o.stroke?'S':'h f'}`);
+  // Une forme par courbe : le graphique reste lisible imprimé en noir et blanc.
+  const mark=(j,x,yy,r=2.6)=>{const col=COL[j%COL.length];let p;
+    if(j===1)p=[[-1,-1],[1,-1],[1,1],[-1,1]].map(a=>a.map(v=>v*.9));
+    else if(j===2)p=[[0,-1.2],[1.15,.85],[-1.15,.85]];
+    else if(j===3)p=[[0,-1.3],[1.3,0],[0,1.3],[-1.3,0]];
+    else if(j===4)p=[[0,1.2],[1.15,-.85],[-1.15,-.85]];
+    else if(j===5)p=[[-1.3,-.5],[1.3,-.5],[1.3,.5],[-1.3,.5]];
+    else p=[...Array(16).keys()].map(i=>[Math.cos(i*Math.PI/8),Math.sin(i*Math.PI/8)]);
+    poly(p.map(([a,b])=>[x+a*r,yy+b*r]),col)};
+  const need=h=>{if(y+h>PH-MB){page();return true}return false};
+
+  // ---- En-tête ----
+  page();
+  const pat=d.patient,nom=(pat.prenom+' '+pat.nom.toUpperCase()).trim();
+  const pro=d.pro?lines(d.pro,9,false,CW*.55):[];
+  let hy=MT+8;pro.forEach((l,i)=>{text(l,ML,hy,9,{raw:true,b:i===0&&width(l,9,true)<=CW*.55,c:i?MUT:INK});hy+=11.5});
+  let ry=MT+8;text('Le '+fd(d.date),PW-MR,ry,9,{al:'r'});ry+=13;
+  if(d.dest)lines('À l\'attention de '+d.dest,9,false,CW*.4).forEach(l=>{text(l,PW-MR,ry,9,{raw:true,al:'r'});ry+=11.5});
+  y=Math.max(pro.length?hy:MT+8,ry)+10;
+  text('Bilan de kinésithérapie',ML,y+8,18,{b:true,c:NAVY});y+=22;
+  text('Évolution des questionnaires remplis par le patient (PROMs)',ML,y+2,9.5,{c:MUT});y+=12;
+  const info=[pat.naissance&&('Date de naissance : '+fd(pat.naissance)+(pat.age?' ('+pat.age+')':'')),pat.sexe&&('Sexe : '+pat.sexe),pat.prof&&('Profession : '+pat.prof),pat.sport&&('Sport : '+pat.sport),pat.patho&&('Pathologie : '+pat.patho)].filter(Boolean).join('   ·   ');
+  const nl=lines(nom,13,true,CW-24),il=info?lines(info,9,false,CW-24):[];
+  const bh=14+nl.length*15+il.length*12;rect(ML,y,CW,bh,SOFT);rect(ML,y,3,bh,NAVY);
+  let by=y+18;nl.forEach(l=>{text(l,ML+12,by,13,{raw:true,b:true});by+=15});il.forEach(l=>{text(l,ML+12,by-1,9,{raw:true});by+=12});
+  y+=bh+16;
+
+  // ---- Un bloc par questionnaire : tableau à gauche, courbe à droite ----
+  const LW=316,GAP=16,GX=ML+LW+GAP,GW=CW-LW-GAP,GH=84;
+  const X={lab:ML,ini:ML+138,der:ML+176,v:ML+212,lec:ML+220};
+  // Même règle que l'écran de suivi : première et dernière valeur comparées au seuil (MCID).
+  function lecture(se,v){if(v.length<2)return{t:'Première mesure',c:MUT};if(!se.mcid)return{t:'Seuil non établi',c:MUT};
+    const df=v[v.length-1].scores[se.k]-v[0].scores[se.k],imp=se.b==='h'?df:-df;
+    if(imp>=se.mcid)return{t:`Amélioration (seuil ${rv(se.mcid,se)})`,c:GOOD,up:1};
+    if(imp<=-se.mcid)return{t:`Dégradation (seuil ${rv(se.mcid,se)})`,c:BAD,up:-1};
+    return{t:`Sous le seuil (${rv(se.mcid,se)})`,c:MUT}}
+  function prepare({q,es}){
+    const groups=[];q.series.forEach(se=>{let g=groups.find(g=>g.min===se.min&&g.max===se.max);if(!g)groups.push(g={min:se.min,max:se.max,b:se.b,s:[]});g.s.push(se)});
+    const mixte=q.series.some(se=>se.b!==q.series[0].b),rows=[];
+    groups.forEach(g=>g.s.forEach((se,j)=>{const v=es.filter(e=>e.scores[se.k]!=null);if(!v.length)return;
+      const multi=g.s.length>1,part=v.length>1&&(v[0].date!==es[0].date||v[v.length-1].date!==es[es.length-1].date);
+      const lab=se.l+(mixte?(se.b==='h'?' (haut = mieux)':' (haut = pire)'):'')+(part?` (du ${fdc(v[0].date)} au ${fdc(v[v.length-1].date)})`:'');
+      rows.push({se,mk:multi?j:null,l:lines(lab,8.5,false,multi?94:104),a:v.length>1?v[0].scores[se.k]:null,z:v[v.length-1].scores[se.k],n:v.length,r:lecture(se,v)})}));
+    if(q.mode==='psfs'){const m=new Map();es.forEach(e=>(e.answers||[]).forEach(a=>{if(typeof a.v!=='number')return;const k=a.t.trim().toLowerCase();if(!m.has(k))m.set(k,{t:a.t.trim(),v:[]});m.get(k).v.push(a.v)}));
+      m.forEach(x=>rows.push({se:q.series[0],mk:null,sub:true,l:lines(x.t,8,false,104),a:x.v.length>1?x.v[0]:null,z:x.v[x.v.length-1],n:x.v.length}))}
+    const charts=groups.filter(g=>new Set(es.filter(e=>g.s.some(se=>e.scores[se.k]!=null)).map(e=>e.date)).size>1);
+    const it=q.interp?q.interp(es[es.length-1].scores):'';const interp=it?lines((it.startsWith('Brut')?'Score b'+it.slice(1):'Interprétation : '+it),8.5,false,LW):[];
+    if(q.cut&&!charts.length)interp.push(...lines('Repère : '+q.cut.t,8.5,false,LW));
+    const u=[...new Set(es.map(e=>e.date))];
+    const cap=`${mixte?'':q.series[0].b==='h'?'Score élevé = mieux':'Score élevé = pire'}${mixte?'':'   ·   '}de ${r1(q.series[0].min)} à ${r1(q.series[0].max)}   ·   ${es.length} passation${es.length>1?'s':''}${u.length>1?' du '+fd(u[0])+' au '+fd(u[u.length-1]):' le '+fd(u[0])}`;
+    const fl=lines(q.full,8.5,false,CW-width(enc(q.n),11.5,true)-10)[0];
+    const th=16+rows.reduce((s,r)=>s+r.l.length*10+4,0)+interp.length*11+(interp.length?4:0);
+    return{q,es,rows,charts,interp,cap,fl,h:Math.max(30+th,charts.length?12+charts.length*(GH+4):0)+10}}
+  function chart(g,b,x,yy){const {q,es}=b,m={l:24,r:6,t:11,b:14},iw=GW-m.l-m.r,ih=GH-m.t-m.b,X0=x+m.l,Y0=yy+m.t;
+    const used=es.filter(e=>g.s.some(se=>e.scores[se.k]!=null)),dt=used.map(e=>ts(e.date)),a=Math.min(...dt),z=Math.max(...dt);
+    const px=t=>X0+4+(t-a)/(z-a)*(iw-8),inv=g.b==='l',py=v=>{const f=(v-g.min)/(g.max-g.min);return Y0+(inv?f:1-f)*ih};
+    const one=g.s.length===1&&g.s[0];
+    if(one&&one.mcid){const f=used[0].scores[one.k],p=py(Math.min(g.max,f+one.mcid)),r=py(Math.max(g.min,f-one.mcid));rect(X0,Math.min(p,r),iw,Math.abs(r-p),'#e6f0fb')}
+    [0,.5,1].forEach(f=>{const v=g.min+f*(g.max-g.min);line(X0,py(v),X0+iw,py(v),LINE,.5);text(rv(v,g),X0-4,py(v)+2.5,7,{al:'r',c:MUT})});
+    text('mieux',X0+iw,Y0-3.5,7,{al:'r',c:MUT});const mw=width('mieux',7,false);poly([[X0+iw-mw-6,Y0-9],[X0+iw-mw-3.4,Y0-4],[X0+iw-mw-8.6,Y0-4]],MUT);
+    if(q.cut&&q.cut.v>=g.min&&q.cut.v<=g.max){line(X0,py(q.cut.v),X0+iw,py(q.cut.v),WARN,.7,'3 2');text(q.cut.t,X0,Y0-3.5,7,{c:WARN})}
+    // Dates : la première, la dernière, et celles qui ont la place entre les deux.
+    const u=[...new Set(dt)].sort((p,r)=>p-r),lab=t=>{const D=new Date(t);return String(D.getDate()).padStart(2,'0')+'/'+String(D.getMonth()+1).padStart(2,'0')+'/'+String(D.getFullYear()).slice(2)},lw=width('00/00/00',7,false),end=X0+iw-lw;
+    text(lab(u[0]),X0,yy+GH-3,7,{c:MUT});text(lab(u[u.length-1]),X0+iw,yy+GH-3,7,{al:'r',c:MUT});let free=X0+lw+6;
+    u.slice(1,-1).forEach(t=>{const p=px(t)-lw/2;if(p>=free&&p+lw+6<=end){text(lab(t),p,yy+GH-3,7,{c:MUT});free=p+lw+6}});
+    g.s.forEach((se,j)=>{const v=es.filter(e=>e.scores[se.k]!=null).map(e=>[px(ts(e.date)),py(e.scores[se.k])]);if(v.length>1)poly(v,COL[j%COL.length],{stroke:true});v.forEach(p=>mark(j,p[0],p[1]))})}
+  function block(b){
+    const w=text(b.q.n,ML,y+10,11.5,{b:true});text(b.fl,ML+w+7,y+10,8.5,{raw:true,c:MUT});text(b.cap,ML,y+22,8,{c:MUT});
+    let ty=y+30;text('Initial',X.ini,ty+8,7.5,{al:'r',c:MUT});text('Dernier',X.der,ty+8,7.5,{al:'r',c:MUT});text('Écart',X.v,ty+8,7.5,{al:'r',c:MUT});text('Lecture',X.lec,ty+8,7.5,{c:MUT});
+    ty+=12;line(ML,ty,ML+LW,ty,INK,.7);ty+=4;
+    b.rows.forEach(r=>{const h=r.l.length*10,ln=ty+7.5;
+      if(r.mk!=null)mark(r.mk,ML+3.5,ln-3);r.l.forEach((l,i)=>text(l,ML+(r.mk!=null?10:r.sub?6:0),ln+i*10,r.sub?8:8.5,{raw:true,c:r.sub?MUT:INK}));
+      const two=r.n>1,dv=two?Math.round((r.z-r.a)*100)/100:0;
+      text(two?rv(r.a,r.se):'–',X.ini,ln,8.5,{al:'r'});text(rv(r.z,r.se),X.der,ln,8.5,{al:'r',b:!r.sub});text(two?(rv(Math.abs(dv),r.se)==='0'?'0':(dv>0?'+':'–')+rv(Math.abs(dv),r.se)):'–',X.v,ln,8.5,{al:'r'});
+      if(r.r){const lx=X.lec+(r.r.up?8:0);if(r.r.up)poly(r.r.up>0?[[X.lec+2.8,ln-6.2],[X.lec+5.8,ln-.6],[X.lec-.2,ln-.6]]:[[X.lec+2.8,ln-.4],[X.lec+5.8,ln-6],[X.lec-.2,ln-6]],r.r.c);text(r.r.t,lx,ln,8,{c:r.r.c})}
+      ty+=h+4;line(ML,ty-1.5,ML+LW,ty-1.5,LINE,.4)});
+    if(b.interp.length){ty+=3;b.interp.forEach(l=>{text(l,ML,ty+8,8.5,{raw:true});ty+=11})}
+    b.charts.forEach((g,i)=>chart(g,b,GX,y+12+i*(GH+4)));
+    y+=b.h}
+  d.suivis.forEach(s=>{const bs=s.qs.filter(b=>b.es.length).map(prepare);if(!bs.length)return;
+    const tl=lines(s.titre,12.5,true,CW);const hh=tl.length*15+18;need(hh+bs[0].h);
+    tl.forEach(l=>{text(l,ML,y+11,12.5,{raw:true,b:true,c:NAVY});y+=15});text(s.sousTitre,ML,y+7,9,{c:MUT});y+=12;line(ML,y,PW-MR,y,NAVY,1);y+=6;
+    bs.forEach(b=>{need(b.h);block(b)});y+=4});
+
+  // ---- Conclusion, puis note de lecture ----
+  if(d.conclusion&&d.conclusion.trim()){const cl=lines(d.conclusion.trim(),10,false,CW);need(20+Math.min(cl.length,3)*13);
+    text('Conclusion du kinésithérapeute',ML,y+11,12.5,{b:true,c:NAVY});y+=20;cl.forEach(l=>{need(13);text(l,ML,y+9,10,{raw:true});y+=13});y+=10}
+  const note=lines('Seuil : plus petite variation considérée comme importante pour le patient (MCID), valeur indicative issue de la littérature. L\'écart compare la première et la dernière passation. Sur les graphiques, le haut correspond toujours au meilleur état ; la bande bleue indique une variation inférieure au seuil. Ces scores aident au suivi et ne remplacent pas l\'examen clinique.',7.5,false,CW);
+  need(note.length*9.5+4);line(ML,y,PW-MR,y,LINE,.5);y+=4;note.forEach(l=>{text(l,ML,y+7,7.5,{raw:true,c:MUT});y+=9.5});
+  pages.forEach((p,i)=>{c=p;text(`${nom} · bilan du ${fd(d.date)}`,ML,PH-24,7.5,{c:MUT});text(`Page ${i+1} / ${pages.length}`,PW-MR,PH-24,7.5,{al:'r',c:MUT})});
+
+  // ---- Assemblage du fichier ----
+  const obj=[];const add=s=>obj.push(s);
+  add('<</Type/Catalog/Pages 2 0 R/Lang(fr-FR)/ViewerPreferences<</DisplayDocTitle true>>>>');
+  add(`<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_,i)=>(6+i*2)+' 0 R').join(' ')}]>>`);
+  add('<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>');
+  add('<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>');
+  add('<</Title(Bilan de kin\\351sith\\351rapie)/Producer(Suivi PROMs)>>');
+  pages.forEach((p,i)=>{const s=p.join('\n');add(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PW} ${PH}]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ${7+i*2} 0 R>>`);add(`<</Length ${s.length}>>\nstream\n${s}\nendstream`)});
+  let out='%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';const off=[];obj.forEach((s,i)=>{off.push(out.length);out+=`${i+1} 0 obj\n${s}\nendobj\n`});
+  const xr=out.length;out+=`xref\n0 ${obj.length+1}\n0000000000 65535 f \n${off.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')}trailer\n<</Size ${obj.length+1}/Root 1 0 R/Info 5 0 R>>\nstartxref\n${xr}\n%%EOF\n`;
+  const u=new Uint8Array(out.length);for(let i=0;i<out.length;i++)u[i]=out.charCodeAt(i);return u}
+// Nom de fichier sans accent ni caractère spécial.
+const fileName=(p,date)=>'Bilan-'+[p.nom.toUpperCase(),p.prenom,date].map(s=>String(s||'').replace(/[ŁØÆŒß]/gi,c=>({'Ł':'L','ł':'l','Ø':'O','ø':'o','Æ':'AE','æ':'ae','Œ':'OE','œ':'oe','ß':'ss'}[c]||c)).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9-]+/g,'-').replace(/^-+|-+$/g,'')).filter(Boolean).join('-')+'.pdf';
+return{make,fileName}})();
+
+</script>
+<script>
 {
 const KEY='proms-kine-v1';
 let storageOK=true;
@@ -698,11 +857,12 @@ let db;
 try{db=JSON.parse(localStorage.getItem(KEY))||empty()}catch(e){storageOK=false;db=empty()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){storageOK=false}PWA.mirror(db)}
 const IN_CLAUDE=false;
-const APP_VERSION='22 décembre 2026, mise à jour 3';
+const APP_VERSION='22 décembre 2026, mise à jour 4';
 // Fusion d'une sauvegarde avec les données présentes : sans perte ni doublon.
 // Un même patient saisi séparément (même nom, même prénom, date de naissance compatible) devient une seule fiche.
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
 function mergeDb(cur,inc){const out=JSON.parse(JSON.stringify(cur)),st={pAdd:0,eAdd:0,eDup:0},fus=[],pmap={},smap={};
+  if(!out.pro&&inc.pro)out.pro=inc.pro;
   (inc.patients||[]).forEach(p=>{const m=out.patients.find(x=>x.id===p.id)||out.patients.find(x=>norm(x.nom)===norm(p.nom)&&norm(x.prenom)===norm(p.prenom)&&(!x.naissance||!p.naissance||x.naissance===p.naissance));
     if(m){pmap[p.id]=m.id;fus.push(m.prenom+' '+m.nom);for(const k in p)if((m[k]==null||m[k]==='')&&p[k]!=null&&p[k]!=='')m[k]=p[k]}
     else{const n={...p};if(out.patients.some(x=>x.id===n.id))n.id=uid();out.patients.push(n);pmap[p.id]=n.id;st.pAdd++}});
@@ -790,13 +950,35 @@ function vPatient(){const p=P(S.pid);if(!p)return go('home');
   return `<div class="row between"><div><h1>${esc(p.prenom)} ${esc(p.nom.toUpperCase())}</h1>
    <p class="mut" style="margin:6px 0 0">${[age(p.naissance),p.sexe,p.prof,p.sport&&('Sport : '+p.sport+(p.niveau?' ('+p.niveau.toLowerCase()+')':'')),p.patho&&('Pathologie : '+p.patho)].filter(Boolean).map(esc).join(' · ')||'Fiche sans détail'}</p>
    ${p.notes?`<p class="small" style="margin:6px 0 0;white-space:pre-wrap">${esc(p.notes)}</p>`:''}</div>
-   <div class="row"><button class="btn sm" data-act="editP">Modifier</button><button class="btn sm del" data-act="delP">Supprimer</button></div></div>
+   <div class="row">${ss.some(s=>db.entries.some(e=>e.sid===s.id))?'<button class="btn sm" data-act="bilan">Bilan PDF</button>':''}<button class="btn sm" data-act="editP">Modifier</button><button class="btn sm del" data-act="delP">Supprimer</button></div></div>
   <div class="row between" style="margin:30px 0 14px"><h2>Suivis</h2><button class="btn pri" data-act="newS">Nouveau suivi</button></div>
   ${ss.length?`<div class="grid">${ss.map(s=>{const es=db.entries.filter(e=>e.sid===s.id);return `<div class="card" data-act="suivi" data-id="${s.id}" tabindex="0" role="button" style="cursor:pointer">
    <div class="mut small">${esc(ZONES[s.zone].n)}${s.cote?' '+side(s.cote):''} · depuis le ${fd(s.start)}</div><h3 style="margin:4px 0 8px">${esc(s.patho)}</h3>
    <div class="row" style="gap:6px">${s.qs.map(q=>`<span class="tag">${esc(Q[q].n)}</span>`).join('')}</div>
    <div class="mut small" style="margin-top:8px">${es.length} passation${es.length>1?'s':''}</div></div>`}).join('')}</div>`
   :`<div class="empty"><p>Pas encore de suivi. Choisissez la zone sur la silhouette pour démarrer.</p><button class="btn pri" data-act="newS">Démarrer un suivi</button></div>`}`}
+
+// ---------- Bilan PDF ----------
+const bilanSuivis=p=>db.suivis.filter(s=>s.pid===p.id).sort((a,b)=>b.start.localeCompare(a.start)).map(s=>({s,qs:s.qs.filter(q=>Q[q]&&entriesOf(s.id,q).length)})).filter(x=>x.qs.length);
+function vBilan(){const p=P(S.pid);if(!p)return go('home');const bs=bilanSuivis(p),b=S.bilan;
+  const work=[...new Set(bs.flatMap(x=>x.qs))].filter(q=>Q[q].mode==='items'&&!Q[q].grid&&!Q[q].official&&q!=='EN').map(q=>Q[q].n);
+  return `<h1>Bilan PDF</h1><p class="mut" style="margin:6px 0 20px">${esc(p.prenom)} ${esc(p.nom.toUpperCase())}</p>
+  <div class="card"><h3>Questionnaires à inclure</h3>${bs.map(({s,qs})=>`<div style="margin-top:14px"><div class="mut small">${esc(s.patho)} · ${esc(ZONES[s.zone].n)}${s.cote?' '+side(s.cote):''}</div>${qs.map(q=>{const k=s.id+'|'+q,n=entriesOf(s.id,q).length;return `<label class="qrow"><input type="checkbox" data-bilan="${esc(k)}" ${b.off.includes(k)?'':'checked'}><div><b>${esc(Q[q].n)}</b> <span class="mut small">${n} passation${n>1?'s':''}</span></div></label>`}).join('')}</div>`).join('')}
+  ${work.length?`<p class="small mut">Encore en formulation de travail, pas dans le texte officiel : ${esc(work.join(', '))}. À garder en tête avant de communiquer ces scores.</p>`:''}</div>
+  <div class="card" style="margin-top:14px"><div class="form">
+   <div><label class="f" for="b-pro">Vos coordonnées (gardées pour les prochains bilans)</label><textarea id="b-pro" rows="4" placeholder="Nom, titre&#10;Adresse du cabinet&#10;Téléphone">${esc(db.pro)}</textarea></div>
+   <div><label class="f" for="b-dest">Destinataire (facultatif)</label><input type="text" id="b-dest" placeholder="ex. Dr Martin" value="${esc(b.dest)}"></div></div>
+   <div style="margin-top:14px"><label class="f" for="b-conc">Conclusion (facultatif, gardée dans la fiche)</label><textarea id="b-conc" rows="6">${esc(p.conclusion)}</textarea></div>
+   <p class="small mut">Les notes de la fiche et des passations ne sont pas reprises dans le bilan. Le PDF est créé sur cet appareil ; il n'est envoyé que si vous le partagez.</p>
+   <div class="row"><button class="btn" data-act="patient" data-id="${p.id}">Retour</button><button class="btn pri" data-act="bilanPdf">Créer le PDF</button></div>
+   <p class="small" id="bilmsg" role="status"></p></div>`}
+// À appeler directement depuis le clic : l'iPad n'ouvre la feuille de partage que dans ce cas.
+function bilanFile(){const p=P(S.pid),b=S.bilan;
+  const suivis=bilanSuivis(p).map(({s,qs})=>({titre:s.patho,sousTitre:ZONES[s.zone].n+(s.cote?' '+side(s.cote):'')+' · suivi depuis le '+fd(s.start),qs:qs.filter(q=>!b.off.includes(s.id+'|'+q)).map(q=>({q:Q[q],es:entriesOf(s.id,q)}))})).filter(x=>x.qs.length);
+  if(!suivis.length)return null;
+  const d=today(),bytes=BILAN.make({patient:{...p,age:age(p.naissance),sport:p.sport&&p.sport+(p.niveau?' ('+p.niveau.toLowerCase()+')':'')},date:d,pro:db.pro,dest:(b.dest||'').trim(),conclusion:p.conclusion,suivis});
+  return new File([bytes],BILAN.fileName(p,d),{type:'application/pdf'})}
+const deliverPdf=file=>PWA.deliver(file,{});
 
 // ---------- Assistant : zone > pathologie > questionnaires ----------
 const HS=[['epaule','D',66,94],['epaule','G',154,94],['coude','D',47,166],['coude','G',173,166],['poignet','D',36,244],['poignet','G',184,244],['hanche','D',86,262],['hanche','G',134,262],['genou','D',86,350],['genou','G',134,350],['cheville','D',82,428],['cheville','G',138,428],['cerv','',110,76],['lomb','',110,206]];
@@ -914,7 +1096,7 @@ function live(){keepDraft();const q=Q[S.fill.q],r=calc(),el=$('#live');if(!el)re
 
 // ---------- Rendu et évènements ----------
 function render(){crumb();const app=$('#app');chartRO.disconnect();
-  const v={home:vHome,patient:vPatient,editP:()=>patientForm(S.pid?P(S.pid):{}),wiz:vWizard,suivi:vSuivi,fill:vFill}[S.view];
+  const v={home:vHome,patient:vPatient,editP:()=>patientForm(S.pid?P(S.pid):{}),bilan:vBilan,wiz:vWizard,suivi:vSuivi,fill:vFill}[S.view];
   app.innerHTML=v()||'';
   if(S.view==='suivi')charts.forEach((_,i)=>{const el=document.getElementById('ch'+i);if(el)chartRO.observe(el)});
   if(S.view==='fill')live();
@@ -933,12 +1115,15 @@ function startFill(qid,e){const q=Q[qid],s=SU(S.sid);
   else f.scores=e?{...e.scores}:{};
   go('fill',{fill:f})}
 
-document.addEventListener('input',e=>{const t=e.target,f=S.fill;if(!f)return;
+document.addEventListener('input',e=>{const t=e.target,f=S.fill;
+  if(S.view==='bilan'){if(t.id==='b-pro'){db.pro=t.value;save()}if(t.id==='b-conc'){P(S.pid).conclusion=t.value;save()}if(t.id==='b-dest')S.bilan.dest=t.value;return}
+  if(!f)return;
   if(t.dataset.actIn==='act'){f.acts[+t.dataset.i].t=t.value;live()}
   if(t.dataset.actIn==='num'){const it=Q[f.q].items[+t.dataset.i],v=t.value===''?null:+t.value;f.ans[+t.dataset.i]=(v==null||isNaN(v)||v<it.num[0]||v>it.num[1])?null:v;live()}
   if(t.dataset.actIn==='score'){f.scores[t.dataset.k]=t.value;live()}
   if(t.id==='fill-date'){f.date=t.value;keepDraft()}if(t.id==='fill-note'){f.note=t.value;keepDraft()}});
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset.q&&S.wiz){const w=S.wiz;w.sel=w.sel.filter(x=>x!==t.dataset.q);if(t.checked)w.sel.push(t.dataset.q);const b=document.querySelector('[data-act=wsave]');if(b)b.textContent=`${w.edit?'Enregistrer':'Créer le suivi'} (${w.sel.length})`}
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.bilan&&S.bilan){const b=S.bilan;b.off=b.off.filter(x=>x!==t.dataset.bilan);if(!t.checked)b.off.push(t.dataset.bilan)}
+  if(t.dataset.q&&S.wiz){const w=S.wiz;w.sel=w.sel.filter(x=>x!==t.dataset.q);if(t.checked)w.sel.push(t.dataset.q);const b=document.querySelector('[data-act=wsave]');if(b)b.textContent=`${w.edit?'Enregistrer':'Créer le suivi'} (${w.sel.length})`}
   if(t.id==='w-custom')S.wiz.custom=t.value;if(t.id==='imp')importFile(t.files[0])});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[role=button][data-act]')){e.preventDefault();e.target.click()}});
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]');if(!t)return;const a=t.dataset.act,id=t.dataset.id;
@@ -948,6 +1133,10 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
   case 'editP':go('editP');break;
   case 'patient':go('patient',{pid:id||S.pid,sid:null});break;
   case 'delP':{const p=P(S.pid);confirmBox(`Supprimer la fiche de <b>${esc(p.prenom)} ${esc(p.nom)}</b> et tous ses suivis ? Cette action est définitive.`,()=>{const ss=db.suivis.filter(s=>s.pid===p.id).map(s=>s.id);db.entries=db.entries.filter(x=>!ss.includes(x.sid));db.suivis=db.suivis.filter(s=>s.pid!==p.id);db.patients=db.patients.filter(x=>x!==p);save();go('home',{pid:null})});break}
+  case 'bilan':go('bilan',{sid:null,bilan:{off:[],dest:''}});break;
+  case 'bilanPdf':{const msg=$('#bilmsg');try{const f=bilanFile();if(!f){msg.textContent='Cochez au moins un questionnaire.';break}
+    const how=await deliverPdf(f);msg.textContent=how==='shared'?'Bilan enregistré ou partagé.':'Bilan téléchargé : '+f.name}
+    catch(err){msg.textContent=err&&err.name==='AbortError'?'Partage annulé : rien n\'a été envoyé.':'Le bilan n\'a pas pu être créé : '+(err&&err.message||err)}break}
   case 'newS':go('wiz',{wiz:{step:1,zone:null,cote:'',sel:[]}});break;
   case 'zone':{const w=S.wiz;w.zone=t.dataset.z;w.cote=ZONES[w.zone].limb?(t.dataset.c||w.cote||''):'';render();break}
   case 'cote':S.wiz.cote=t.dataset.c;render();break;
