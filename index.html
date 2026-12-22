@@ -698,6 +698,32 @@ let db;
 try{db=JSON.parse(localStorage.getItem(KEY))||empty()}catch(e){storageOK=false;db=empty()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){storageOK=false}PWA.mirror(db)}
 const IN_CLAUDE=false;
+const APP_VERSION='22 décembre 2026';
+// Fusion d'une sauvegarde avec les données présentes : sans perte ni doublon.
+// Un même patient saisi séparément (même nom, même prénom, date de naissance compatible) devient une seule fiche.
+const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+function mergeDb(cur,inc){const out=JSON.parse(JSON.stringify(cur)),st={pAdd:0,eAdd:0,eDup:0},fus=[],pmap={},smap={};
+  (inc.patients||[]).forEach(p=>{const m=out.patients.find(x=>x.id===p.id)||out.patients.find(x=>norm(x.nom)===norm(p.nom)&&norm(x.prenom)===norm(p.prenom)&&(!x.naissance||!p.naissance||x.naissance===p.naissance));
+    if(m){pmap[p.id]=m.id;fus.push(m.prenom+' '+m.nom);for(const k in p)if((m[k]==null||m[k]==='')&&p[k]!=null&&p[k]!=='')m[k]=p[k]}
+    else{const n={...p};if(out.patients.some(x=>x.id===n.id))n.id=uid();out.patients.push(n);pmap[p.id]=n.id;st.pAdd++}});
+  (inc.suivis||[]).forEach(s=>{const pid=pmap[s.pid];if(!pid)return;
+    const m=out.suivis.find(x=>x.id===s.id&&x.pid===pid)||out.suivis.find(x=>x.pid===pid&&x.zone===s.zone&&(x.cote||'')===(s.cote||'')&&norm(x.patho)===norm(s.patho));
+    if(m){smap[s.id]=m.id;(s.qs||[]).forEach(q=>{if(!m.qs.includes(q))m.qs.push(q)});if(s.start&&(!m.start||s.start<m.start))m.start=s.start}
+    else{const n={...s,pid,qs:[...(s.qs||[])]};if(out.suivis.some(x=>x.id===n.id))n.id=uid();out.suivis.push(n);smap[s.id]=n.id}});
+  const sig=e=>[e.sid,e.q,e.date,JSON.stringify(e.answers),JSON.stringify(e.scores)].join('|');
+  const ids=new Set(out.entries.map(e=>e.id)),sigs=new Set(out.entries.map(sig));
+  (inc.entries||[]).forEach(e=>{const sid=smap[e.sid];if(!sid)return;const n={...e,sid};
+    if(ids.has(n.id)||sigs.has(sig(n))){st.eDup++;return}out.entries.push(n);ids.add(n.id);sigs.add(sig(n));st.eAdd++});
+  return{db:out,st,fus}}
+// Choix après lecture d'une sauvegarde : l'ajouter aux données présentes (par défaut) ou tout remplacer.
+function restoreChoice(d,before){const r=mergeDb(db,d),s=r.st;
+  modal(`<h2>Sauvegarde : ${d.patients.length} patient(s), ${d.entries.length} passation(s)</h2>
+  <p><b>Ajouter</b> à vos ${db.patients.length} patient(s) actuels : ${s.pAdd} nouveau(x) patient(s), ${s.eAdd} passation(s) ajoutée(s)${s.eDup?', '+s.eDup+' déjà présente(s), ignorée(s)':''}.</p>
+  ${r.fus.length?`<p class="small">Déjà présents, réunis en une seule fiche : ${[...new Set(r.fus)].map(esc).join(', ')}.</p>`:''}
+  <p class="small mut">« Remplacer » efface les données actuelles et ne garde que celles de la sauvegarde.</p>
+  <div class="row"><button class="btn" data-act="mclose">Annuler</button><button class="btn" id="m-rep">Remplacer</button><button class="btn pri" id="m-add">Ajouter</button></div>`);
+  $('#m-add').onclick=()=>{$('#modal').innerHTML='';if(before)before('avant ajout');db=r.db;save();go('home',{pid:null,sid:null})};
+  $('#m-rep').onclick=()=>confirmBox(`Effacer les ${db.patients.length} patient(s) actuels et les remplacer par les ${d.patients.length} de la sauvegarde ?`,()=>{if(before)before('avant restauration');db=d;save();go('home',{pid:null,sid:null})})}
 // Brouillon : le questionnaire en cours est enregistré à chaque réponse, pour pouvoir le reprendre.
 function keepDraft(){if(!S.fill)return;db.draft={pid:S.pid,sid:S.sid,at:Date.now(),fill:S.fill};save()}
 function draftBanner(){const d=db.draft;if(!d)return'';const p=P(d.pid),s=SU(d.sid),q=d.fill&&Q[d.fill.q];if(!p||!s||!q)return'';
@@ -740,7 +766,8 @@ function vHome(){
    <div class="row small" style="margin-top:10px;gap:6px">${ns.map(s=>`<span class="tag">${esc(ZONES[s.zone].n)}${s.cote?' '+side(s.cote):''}</span>`).join('')||'<span class="mut">Aucun suivi</span>'}</div>
    <div class="mut small" style="margin-top:8px">Dernière passation : ${last(p)}</div></div>`}).join('')||'<p class="mut">Aucun patient ne correspond.</p>'}</div>`
   :`<div class="empty"><h2>Aucun patient pour l'instant</h2><p class="mut">Créez une fiche, choisissez la zone sur la silhouette, puis la pathologie : l'application propose les questionnaires adaptés.</p><button class="btn pri" data-act="newP">Créer la première fiche</button></div>`}
-  <p class="note small" style="margin-top:28px">Les données restent sur cet appareil : rien n'est envoyé en ligne. Faites une sauvegarde chaque semaine (bouton « Sauvegarde ») et rangez-la dans iCloud Drive.</p>`}
+  <p class="note small" style="margin-top:28px">Les données restent sur cet appareil : rien n'est envoyé en ligne. Faites une sauvegarde chaque semaine (bouton « Sauvegarde ») et rangez-la dans iCloud Drive.</p>
+  <p class="small mut">Version du ${APP_VERSION}</p>`}
 
 // ---------- Fiche patient ----------
 function patientForm(p={}){return `<form id="pform" class="card"><h2 style="margin-bottom:14px">${p.id?'Modifier la fiche':'Nouveau patient'}</h2><div class="form">
@@ -954,7 +981,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
     <h3>Enregistrer une sauvegarde</h3><p class="small mut">Sur iPad, choisissez « Enregistrer dans Fichiers », puis iCloud Drive. Le fichier contient des données de santé : un mot de passe le rend illisible sans lui (ne le perdez pas, il est impossible de le retrouver).</p>
     <label class="f" for="bk-pass">Mot de passe (facultatif, recommandé)</label><input type="password" id="bk-pass" autocomplete="new-password">
     <div class="row" style="margin-top:10px"><button class="btn pri" data-act="exp">Enregistrer la sauvegarde</button></div>
-    <h3>Restaurer</h3><p class="small mut">Remplace les données actuelles. L'état actuel est d'abord gardé en point de restauration.</p>
+    <h3>Importer une sauvegarde</h3><p class="small mut">Vous choisirez ensuite : l'ajouter aux patients actuels (plusieurs sauvegardes peuvent être réunies, sans doublon) ou tout remplacer. L'état actuel est d'abord gardé en point de restauration.</p>
     <label class="f" for="rs-pass">Mot de passe de la sauvegarde (si elle est protégée)</label><input type="password" id="rs-pass" autocomplete="off">
     <p style="margin-bottom:6px"><label class="f" for="imp">Choisir le fichier de sauvegarde</label></p><input type="file" id="imp" accept=".json,application/json,text/plain">
     <details style="margin-top:12px"><summary class="small">Coller des données copiées (depuis la version dans Claude)</summary><textarea id="paste" rows="4" placeholder="Collez ici le contenu copié avec « Copier les données »"></textarea><button class="btn" data-act="pasteimp" style="margin-top:8px">Restaurer ces données</button></details>
@@ -971,7 +998,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
   }});
 function restoreData(d,question){confirmBox(question+' L\'état actuel est d\'abord gardé en point de restauration.',()=>{PWA.snapNow(db,'avant restauration');db=d;save();go('home',{pid:null,sid:null})})}
 async function restoreText(txt){const msg=$('#bmsg');let d;try{d=await PWA.parse(txt,()=>($('#rs-pass')||{}).value||'')}catch(err){if(msg)msg.textContent=err.message;const f=$('#imp');if(f)f.value='';return}
-  restoreData(d,`Remplacer les données actuelles (${db.patients.length} patient(s)) par cette sauvegarde (${d.patients.length} patient(s), ${d.entries.length} passation(s)) ?`)}
+  restoreChoice(d,l=>PWA.snapNow(db,l))}
 function importFile(file){if(!file)return;file.text().then(restoreText)}
 render();
 if(!db.patients.length)PWA.recover().then(d=>{if(d&&d.patients&&d.patients.length&&!db.patients.length){db=d;try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}render()}});
