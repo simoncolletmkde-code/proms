@@ -103,6 +103,10 @@ label.f{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
 table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 details summary{cursor:pointer;font-weight:600;color:var(--blue);min-height:36px;display:flex;align-items:center}
 .scroll{overflow-x:auto}
+.day{padding:0;margin-bottom:14px;overflow:hidden}.day h3{padding:12px 18px;background:var(--soft)}.day h3 span{font-weight:400}
+.pass{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) auto;gap:6px 18px;align-items:center;padding:12px 18px;border-top:1px solid var(--line)}
+.pass .vals{display:flex;flex-wrap:wrap;gap:8px 20px}.pass .vals div{font-size:14px;color:var(--mut)}.pass .vals b{display:block;font-size:20px;line-height:1.25;color:var(--ink);font-variant-numeric:tabular-nums}
+@media(max-width:600px){.pass{grid-template-columns:minmax(0,1fr) auto}.pass .vals{grid-column:1/-1;grid-row:2}}
 .modal{position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
 .modal .card{max-width:520px;width:100%}
 .empty{text-align:center;padding:40px 16px;border:2px dashed var(--line);border-radius:16px}
@@ -884,7 +888,7 @@ let db;
 try{db=JSON.parse(localStorage.getItem(KEY))||empty()}catch(e){storageOK=false;db=empty()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){storageOK=false}PWA.mirror(db)}
 const IN_CLAUDE=false;
-const APP_VERSION='22 décembre 2026, mise à jour 6';
+const APP_VERSION='23 décembre 2026, mise à jour 7';
 // Fusion d'une sauvegarde avec les données présentes : sans perte ni doublon.
 // Un même patient saisi séparément (même nom, même prénom, date de naissance compatible) devient une seule fiche.
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
@@ -983,7 +987,24 @@ function vPatient(){const p=P(S.pid);if(!p)return go('home');
    <div class="mut small">${esc(ZONES[s.zone].n)}${s.cote?' '+side(s.cote):''} · depuis le ${fd(s.start)}</div><h3 style="margin:4px 0 8px">${esc(s.patho)}</h3>
    <div class="row" style="gap:6px">${s.qs.map(q=>`<span class="tag">${esc(Q[q].n)}</span>`).join('')}</div>
    <div class="mut small" style="margin-top:8px">${es.length} passation${es.length>1?'s':''}</div></div>`}).join('')}</div>`
-  :`<div class="empty"><p>Pas encore de suivi. Choisissez la zone sur la silhouette pour démarrer.</p><button class="btn pri" data-act="newS">Démarrer un suivi</button></div>`}`}
+  :`<div class="empty"><p>Pas encore de suivi. Choisissez la zone sur la silhouette pour démarrer.</p><button class="btn pri" data-act="newS">Démarrer un suivi</button></div>`}${vJours(p.id)}`}
+
+// Passations de tous les suivis du patient, réunies par date (la plus récente en premier).
+// Affichage seulement : les passations restent enregistrées une par une dans leur suivi.
+function joursPassation(pid){const ss=db.suivis.filter(s=>s.pid===pid),order=Object.keys(Q),m=new Map();
+  db.entries.filter(e=>Q[e.q]&&ss.some(s=>s.id===e.sid)).forEach(e=>{if(!m.has(e.date))m.set(e.date,[]);m.get(e.date).push(e)});
+  const rang=e=>ss.findIndex(s=>s.id===e.sid);
+  return [...m].sort((a,b)=>a[0]<b[0]?1:-1).map(([date,es])=>({date,es:es.sort((a,b)=>rang(a)-rang(b)||order.indexOf(a.q)-order.indexOf(b.q)||a.at-b.at)}))}
+function vJours(pid){const js=joursPassation(pid);if(!js.length)return'';
+  const val=(v,se)=>se.max-se.min<=2?(Math.round(v*100)/100).toLocaleString('fr-FR'):r1(v);
+  const ligne=e=>{const q=Q[e.q],s=SU(e.sid),es=entriesOf(e.sid,e.q),avant=es.slice(0,es.findIndex(x=>x.id===e.id));
+    return `<div class="pass"><div><b>${esc(q.n)}</b><div class="mut small">${esc(s.patho)}${s.cote?' · '+side(s.cote):''}</div>${e.note?`<div class="small">${esc(e.note)}</div>`:''}</div>
+     <div class="vals">${q.series.filter(se=>e.scores[se.k]!=null).map(se=>{const p=avant.filter(x=>x.scores[se.k]!=null).pop();
+       return `<div>${esc(se.l)}<b>${val(e.scores[se.k],se)}</b>${p?`avant : ${val(p.scores[se.k],se)}`:''}</div>`}).join('')}</div>
+     <button class="btn ghost sm" data-act="editE" data-id="${e.id}" aria-label="Modifier ${esc(q.n)} du ${fd(e.date)}">Modifier</button></div>`};
+  const jour=({date,es})=>`<section class="card day"><h3>${fd(date)} <span class="mut small">· ${es.length} questionnaire${es.length>1?'s':''}</span></h3>${es.map(ligne).join('')}</section>`;
+  return `<h2 style="margin:34px 0 14px">Questionnaires par date</h2>${js.slice(0,3).map(jour).join('')}
+  ${js.length>3?`<details><summary>Dates précédentes (${js.length-3})</summary>${js.slice(3).map(jour).join('')}</details>`:''}`}
 
 // ---------- Bilan PDF ----------
 const bilanSuivis=p=>db.suivis.filter(s=>s.pid===p.id).sort((a,b)=>b.start.localeCompare(a.start)).map(s=>({s,qs:s.qs.filter(q=>Q[q]&&entriesOf(s.id,q).length)})).filter(x=>x.qs.length);
@@ -1135,6 +1156,8 @@ function render(){crumb();const app=$('#app');chartRO.disconnect();
 function modal(html){$('#modal').innerHTML=`<div class="modal" data-act="mclose"><div class="card" onclick="const b=event.target.closest('[data-act]');if(!b||b.classList.contains('modal'))event.stopPropagation()">${html}</div></div>`}
 function confirmBox(msg,ok){modal(`<p style="margin-top:0">${msg}</p><div class="row"><button class="btn" data-act="mclose">Annuler</button><button class="btn pri" id="mok">Confirmer</button></div>`);$('#mok').onclick=()=>{$('#modal').innerHTML='';ok()}}
 
+// Après la saisie : retour à l'écran d'où l'on vient (fiche patient ou suivi).
+function finFill(){const b=S.fill&&S.fill.back==='patient';go(b?'patient':'suivi',b?{sid:null,fill:null}:{fill:null})}
 function startFill(qid,e){const q=Q[qid],s=SU(S.sid);
   const f={q:qid,date:e?e.date:today(),note:e?e.note:'',eid:e?e.id:null,ans:[],acts:[],scores:{}};
   if(q.mode==='items')f.ans=e?e.answers.slice():q.items.map(()=>null);
@@ -1178,7 +1201,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
   case 'editQs':{const s=SU(S.sid);S.wiz={step:2,zone:s.zone,cote:s.cote,pi:s.pi??-1,custom:s.patho,sel:s.qs.slice(),edit:true};go('wiz');break}
   case 'delS':confirmBox('Supprimer ce suivi et toutes ses passations ? Cette action est définitive.',()=>{db.entries=db.entries.filter(x=>x.sid!==S.sid);db.suivis=db.suivis.filter(s=>s.id!==S.sid);save();go('patient')});break;
   case 'fill':startFill(t.dataset.q);break;
-  case 'editE':{const en=db.entries.find(x=>x.id===id);startFill(en.q,en);break}
+  case 'editE':{const en=db.entries.find(x=>x.id===id);const back=S.view==='patient';S.sid=en.sid;startFill(en.q,en);if(back){S.fill.back='patient';keepDraft()}break}
   case 'delE':confirmBox('Supprimer cette passation ?',()=>{db.entries=db.entries.filter(x=>x.id!==id);save();render()});break;
   case 'ans':{const f=S.fill,q=Q[f.q],i=+t.dataset.i,it=q.items[i];const v=it.scale?+t.dataset.v:it.o[+t.dataset.k][1];f.ans[i]=f.ans[i]===v?null:v;
     t.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===t&&f.ans[i]!=null));live();break}
@@ -1192,8 +1215,8 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
     const answers=q.mode==='items'?f.ans.slice():q.mode==='psfs'?f.acts.filter(a=>a.t.trim()).map(a=>({...a})):null;
     if(f.eid)Object.assign(db.entries.find(x=>x.id===f.eid),{date:f.date,note:f.note,answers,scores:r});
     else db.entries.push({id:uid(),sid:S.sid,q:f.q,date:f.date,at:Date.now(),note:f.note,answers,scores:r});
-    delete db.draft;save();go('suivi',{fill:null});break}
-  case 'cancelFill':{const f=S.fill,done=f&&(f.ans.some(x=>x!=null)||f.acts.some(x=>x.v!=null)||Object.values(f.scores).some(v=>v!==''&&v!=null));const end=()=>{delete db.draft;save();go('suivi',{fill:null})};if(done)confirmBox('Abandonner ce questionnaire ? Les réponses saisies seront perdues.',end);else end();break}
+    delete db.draft;save();finFill();break}
+  case 'cancelFill':{const f=S.fill,done=f&&(f.ans.some(x=>x!=null)||f.acts.some(x=>x.v!=null)||Object.values(f.scores).some(v=>v!==''&&v!=null));const end=()=>{delete db.draft;save();finFill()};if(done)confirmBox('Abandonner ce questionnaire ? Les réponses saisies seront perdues.',end);else end();break}
   case 'resumeDraft':{const d=db.draft;go('fill',{pid:d.pid,sid:d.sid,fill:d.fill,wiz:null});break}
   case 'dropDraft':confirmBox('Abandonner le questionnaire en cours ? Les réponses saisies seront perdues.',()=>{delete db.draft;save();render()});break;
   case 'mclose':$('#modal').innerHTML='';break;
