@@ -918,6 +918,9 @@ const M=CORPS3D_MODELE,oct=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer
 const MEDIAN=['tete','occiput','nuque','cou','dos','thorax','abdomen','lombes','sacrum','pubis'];
 // Vue de départ quand la zone est choisie dans la liste : région visée, rotation.
 const VUES={cerv:['nuque',Math.PI],lomb:['lombes',Math.PI],epaule:['epauleA',.35],coude:['coudeL',.9],poignet:['poignetD',.9],hanche:['aine',.35],genou:['rotule',.2],cheville:['chevilleA',.5]};
+// Points affichés, du plus utile au moins utile : s'ils se gênent à l'écran, le premier reste, les autres apparaissent en zoomant.
+const ORDRE='rotule lombes nuque epauleA epauleP epauleL coudeA coudeP coudeL aine fesse trochanter chevilleA achille malleoleL poplite genouL genouM mollet poignetD poignetP poignetR tendonP cou tete occiput trapeze omoplate sacrum pubis flanc ischion cuisseA cuisseP cuisseM cuisseL tibia talon talonP voute avantpied dospied orteils malleoleM quadri epauleS clavicule aisselle brasA brasP coudeM avbrasD avbrasP poignetU pouce paume dosmain doigts'.split(' ');
+let points=[],places=[],progP,locP,bufP;
 let gl,boite,cv,prog,loc,P,N,T,Z,E,bufE,nIdx,ro,raf=0,onPick=()=>{},sel={},dispo=null;
 const cam={y:0,p:0,z:1,t:[0,.14,.6]},CENTRE=[0,.14,.6],FOV=.42;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v)),sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nor=a=>{const l=Math.hypot(...a)||1;return a.map(v=>v/l)};
@@ -929,6 +932,16 @@ function modele(){const q=new Uint16Array(oct(M.P)),n=q.length/3;T=new Uint16Arr
   for(let i=0;i<nIdx;i+=3){const a=v(T[i]),c=cross(sub(v(T[i+1]),a),sub(v(T[i+2]),a));for(let k=0;k<3;k++)for(let j=0;j<3;j++)N[T[i+k]*3+j]+=c[j]}
   for(let i=0;i<n;i++){const l=Math.hypot(N[i*3],N[i*3+1],N[i*3+2])||1;for(let j=0;j<3;j++)N[i*3+j]/=l}}
 
+// Un point par région et par côté : le sommet le plus central, orienté comme l'ensemble de la région.
+function calculePoints(){const v=i=>[P[i*3],P[i*3+1],P[i*3+2]],vn=i=>[N[i*3],N[i*3+1],N[i*3+2]];
+  for(const r of ORDRE){const k=M.R.indexOf(r),med=MEDIAN.includes(r);
+    for(const c of med?['']:['G','D']){const ids=[];for(let j=0;j<Z.length;j++)if(Z[j]===k&&(med||(P[j*3]>=0)===(c==='G')))ids.push(j);
+      if(!ids.length)continue;const m=[0,0,0],n=[0,0,0];ids.forEach(j=>{for(let a=0;a<3;a++){m[a]+=P[j*3+a]/ids.length;n[a]+=N[j*3+a]}});if(med)m[0]=n[0]=0;
+      if(r==='tete'){m[1]=8;m[2]=1.3;n[1]=.3;n[2]=1}if(r==='cou')n[2]=Math.abs(n[2])+9;const d=nor(n);let b=ids[0],best=1e9;
+      ids.forEach(j=>{const e=sub(v(j),m),s=dot(e,e)-(r==='doigts'?.1:1.2)*dot(vn(j),d);if(s<best){best=s;b=j}});points.push({r,c,p:v(b),n:vn(b)})}}}
+
+const VSP=`attribute vec3 q;uniform mat4 m;uniform float t;void main(){gl_Position=m*vec4(q,1.);gl_PointSize=t;}`;
+const FSP=`precision highp float;uniform vec3 acc;uniform float t;void main(){float d=length(gl_PointCoord-.5)*t,a=1.-smoothstep(t*.5-1.5,t*.5-.5,d);if(a<.01)discard;gl_FragColor=vec4(mix(acc,vec3(1),smoothstep(t*.31,t*.31+1.,d))*a,a);}`;
 const VS=`attribute vec3 p,n;attribute vec2 e;uniform mat4 m;varying vec3 vn,vp;varying vec2 ve;void main(){vn=n;vp=p;ve=e;gl_Position=m*vec4(p,1.);}`;
 const FS=`precision highp float;varying vec3 vn,vp;varying vec2 ve;uniform vec3 base,acc,oeil,pt;uniform float rp;
 void main(){vec3 n=normalize(vn),v=normalize(oeil-vp);vec3 r=normalize(cross(vec3(0,1,0),v)),u=cross(v,r);
@@ -938,7 +951,9 @@ void main(){vec3 n=normalize(vn),v=normalize(oeil-vp);vec3 r=normalize(cross(vec
  float d=distance(vp,pt),w=rp*.12;c=mix(c,vec3(1),1.-smoothstep(rp,rp+w,d));c=mix(c,acc*.55,1.-smoothstep(rp*.68,rp*.68+w,d));
  gl_FragColor=vec4(c,1);}`;
 function initGL(){const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)&&!gl.isContextLost())throw new Error(gl.getShaderInfoLog(o));return o};
-  prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(prog);gl.useProgram(prog);
+  const pg=(v,f,noms)=>{const o=gl.createProgram();gl.attachShader(o,sh(gl.VERTEX_SHADER,v));gl.attachShader(o,sh(gl.FRAGMENT_SHADER,f));noms.forEach(([i,n])=>gl.bindAttribLocation(o,i,n));gl.linkProgram(o);return o};
+  progP=pg(VSP,FSP,[[3,'q']]);locP={};['m','t','acc'].forEach(k=>locP[k]=gl.getUniformLocation(progP,k));bufP=gl.createBuffer();
+  prog=pg(VS,FS,[[0,'p'],[1,'n'],[2,'e']]);gl.useProgram(prog);
   loc={};['m','base','acc','oeil','pt','rp'].forEach(k=>loc[k]=gl.getUniformLocation(prog,k));
   const att=(k,d,s)=>{const b=gl.createBuffer(),l=gl.getAttribLocation(prog,k);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,d,gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,s,gl.FLOAT,false,0,0);return b};
   att('p',P,3);att('n',N,3);bufE=att('e',E,2);
@@ -948,6 +963,8 @@ function initGL(){const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,
 function repere(){const cy=Math.cos(cam.y),sy=Math.sin(cam.y),cp=Math.cos(cam.p),sp=Math.sin(cam.p);
   const f=[sy*cp,sp,cy*cp],r=[cy,0,-sy],u=cross(f,r),a=cv.clientWidth/cv.clientHeight||.6,h=Math.max(17.6,11.6/a);
   const d=h/2/Math.tan(FOV/2)/cam.z;return{f,r,u,d,a,o:cam.t.map((v,i)=>v+f[i]*d),h:h/cam.z}}
+const ECART=22,TAILLE=15;
+function ecran(p,{f,r,u,a,o}){const e=sub(p,o),z=-dot(e,f),t=Math.tan(FOV/2);return[(dot(e,r)/(z*t*a)+1)/2*cv.clientWidth,(1-dot(e,u)/(z*t))/2*cv.clientHeight]}
 function dessine(){raf=0;if(!gl||gl.isContextLost()||!cv.clientWidth)return;
   const dpr=Math.min(window.devicePixelRatio||1,2),w=Math.round(cv.clientWidth*dpr),h=Math.round(cv.clientHeight*dpr);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
   const {f,r,u,d,a,o}=repere(),t=1/Math.tan(FOV/2),n=Math.max(.2,d-14),F=d+14,A=(F+n)/(n-F),B=2*F*n/(n-F);
@@ -957,6 +974,11 @@ function dessine(){raf=0;if(!gl||gl.isContextLost()||!cv.clientWidth)return;
   gl.uniformMatrix4fv(loc.m,false,m);gl.uniform3fv(loc.base,rgb(st.color));gl.uniform3fv(loc.acc,rgb(st.outlineColor));gl.uniform3fv(loc.oeil,o);
   gl.uniform3fv(loc.pt,sel.pt||[99,99,99]);gl.uniform1f(loc.rp,clamp(.42/cam.z,.09,.3));
   gl.drawElements(gl.TRIANGLES,nIdx,gl.UNSIGNED_SHORT,0);
+  // Points sélectionnables : tournés vers nous et sans chevauchement ; le relief cache ceux qui sont derrière.
+  places=[];for(const q of points){if(sel.pt&&q.r===sel.r&&(!q.c||q.c===(sel.pt[0]>=0?'G':'D')))continue;const e=sub(o,q.p);if(dot(q.n,nor(e))<.25)continue;
+    const [X,Y]=ecran(q.p,{f,r,u,a,o});if(X<0||Y<0||X>cv.clientWidth||Y>cv.clientHeight||places.some(k=>Math.hypot(k.X-X,k.Y-Y)<ECART))continue;places.push({...q,X,Y})}
+  if(places.length){const da=new Float32Array(places.flatMap(q=>{const v=nor(sub(o,q.p));return q.p.map((w,i)=>w+q.n[i]*.03+v[i]*.12)}));gl.useProgram(progP);gl.uniformMatrix4fv(locP.m,false,m);gl.uniform1f(locP.t,TAILLE*dpr);gl.uniform3fv(locP.acc,rgb(st.outlineColor));
+    gl.bindBuffer(gl.ARRAY_BUFFER,bufP);gl.bufferData(gl.ARRAY_BUFFER,da,gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(3);gl.vertexAttribPointer(3,3,gl.FLOAT,false,0,0);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.POINTS,0,places.length);gl.disable(gl.BLEND);gl.useProgram(prog)}
   const c=Math.cos(cam.y),[g,dr]=boite.querySelectorAll('.b3l');
   [g.textContent,dr.textContent]=c>.4?['Droite du patient','Gauche']:c<-.4?['Gauche du patient','Droite']:Math.sin(cam.y)>0?['Avant','Arrière']:['Arrière','Avant']}
 const dirty=()=>{if(!raf)raf=requestAnimationFrame(dessine)};
@@ -975,7 +997,10 @@ function rayon(px,py){const {f,r,u,d,a,o}=repere(),t=Math.tan(FOV/2),X=(px/cv.cl
     const s=sub(o,A),U=dot(s,h)/det;if(U<0||U>1)continue;const q=cross(s,e1),W=dot(D,q)/det;if(W<0||U+W>1)continue;const k=dot(e2,q)/det;if(k>0&&k<best){best=k;hit=[i,U,W]}}
   if(!hit)return null;const [i,U,W]=hit,w=[1-U-W,U,W],j=T[i+w.indexOf(Math.max(...w))];
   return{pt:D.map((x,k)=>+(o[k]+x*best).toFixed(2)),n:[N[j*3],N[j*3+1],N[j*3+2]],r:M.R[Z[j]]}}
-function touche(px,py){let h=null;for(const [a,b] of [[0,0],[9,0],[-9,0],[0,9],[0,-9],[14,14],[-14,14],[14,-14],[-14,-14]])if(h=rayon(px+a,py+b))break;
+// Point visible sous le doigt (pas caché derrière une autre partie du corps).
+function pointSous(px,py){const l=places.map(q=>({q,d:Math.hypot(q.X-px,q.Y-py)})).filter(x=>x.d<20).sort((a,b)=>a.d-b.d);
+  for(const {q} of l){const h=rayon(q.X,q.Y);if(h&&Math.hypot(...sub(h.pt,q.p))<.4)return{r:q.r,n:q.n,pt:q.p.map(v=>+v.toFixed(2))}}return null}
+function touche(px,py){let h=pointSous(px,py);if(!h)for(const [a,b] of [[0,0],[9,0],[-9,0],[0,9],[0,-9],[14,14],[-14,14],[14,-14],[-14,-14]])if(h=rayon(px+a,py+b))break;
   if(!h)return;const c=MEDIAN.includes(h.r)?'':h.pt[0]>=0?'G':'D';
   // Premier contact sur le corps entier : on s'approche pour pouvoir préciser.
   if(cam.z<2)vers({z:3.4,t:h.pt.map((v,i)=>v-h.n[i]*.5)});
@@ -1000,7 +1025,7 @@ function zoom(k){const z=clamp(cam.z*k,1,9);vers({z,t:z<=1.001?CENTRE.slice():ca
 
 // ---- Mise en place : un seul canevas pour toute la vie de l'app, replacé après chaque rendu ----
 function prepare(){if(dispo!==null)return dispo;try{cv=document.createElement('canvas');gl=cv.getContext('webgl',{antialias:true,alpha:true});if(!gl)return dispo=false;
-  modele();initGL();
+  modele();calculePoints();initGL();
   boite=document.createElement('div');boite.className='b3';cv.tabIndex=0;cv.setAttribute('role','img');cv.setAttribute('aria-label','Corps en 3D : tournez-le puis touchez l\'endroit douloureux. La liste des zones, à côté, donne le même choix.');
   boite.innerHTML='<div class="b3v"><span class="b3l"></span><span class="b3l"></span><div class="b3z"><button type="button" data-vue="+" aria-label="Zoomer">+</button><button type="button" data-vue="-" aria-label="Dézoomer">−</button></div></div><div class="b3b">'+[['face','Face'],['dos','Dos'],['droit','Profil droit'],['gauche','Profil gauche'],['dessous','Plante des pieds'],['tout','Corps entier']].map(([k,t])=>`<button type="button" data-vue="${k}">${t}</button>`).join('')+'</div>';
   boite.firstChild.prepend(cv);gestes();
@@ -1017,7 +1042,7 @@ function monte(el,s,cb){if(!prepare())return false;onPick=cb;sel=s;
 // Zone choisie dans la liste : le corps se tourne vers elle.
 function montre(zone,cote){if(!prepare())return;const [r,y]=VUES[zone],c=M.centres[r],m=MEDIAN.includes(r);if(m||cote==='D'||cote==='G'){const p=(m?null:c[cote])||c.G||c.D;vers({y:cote==='D'&&!m?-y:y,p:0,z:m?2.2:3.2,t:[m?0:p[0],p[1],p[2]*.5]})}
   else vers({y:m?y:0,p:0,z:{genou:2.2,cheville:2.2,hanche:2.2}[zone]||1.4,t:[0,c.G[1],.3]})}
-return{prepare,monte,montre,remise(){cam.y=cam.p=0;cam.z=1;cam.t=CENTRE.slice()},rayon,cam,touche}})();
+return{prepare,monte,montre,remise(){cam.y=cam.p=0;cam.z=1;cam.t=CENTRE.slice()},rayon,cam,touche,points:()=>places,tous:()=>points}})();
 
 </script>
 <script>
@@ -1029,7 +1054,7 @@ let db;
 try{db=JSON.parse(localStorage.getItem(KEY))||empty()}catch(e){storageOK=false;db=empty()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){storageOK=false}PWA.mirror(db)}
 const IN_CLAUDE=false;
-const APP_VERSION='23 décembre 2026, mise à jour 8';
+const APP_VERSION='24 décembre 2026, mise à jour 9';
 // Fusion d'une sauvegarde avec les données présentes : sans perte ni doublon.
 // Un même patient saisi séparément (même nom, même prénom, date de naissance compatible) devient une seule fiche.
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
@@ -1197,7 +1222,7 @@ function vWizard(){const w=S.wiz,p=P(S.pid);
     ${z?`${z.limb?`<h3 style="margin:22px 0 10px">Côté</h3><div class="zlist">${['D','G','B'].map(c=>`<button class="chip${w.cote===c?' on':''}" data-act="cote" data-c="${c}">${side(c)[0].toUpperCase()+side(c).slice(1)}</button>`).join('')}</div>`:''}
     <h3 style="margin:22px 0 10px">Pathologie</h3><div class="plb">${ici.length?`<span class="small mut">Souvent à cet endroit</span>${ici.map(bt).join('')}<span class="small mut" style="margin-top:8px">Autres pathologies de la zone</span>`:''}${z.p.map((_,i)=>i).filter(i=>!ici.includes(i)).map(bt).join('')}
     <button data-act="patho" data-i="-1"><span>Autre pathologie de cette zone</span><span class="mut small">outils génériques</span></button></div>`
-    :`<p class="mut" style="margin-top:20px">${trois?'Faites tourner le corps avec un doigt, zoomez en écartant deux doigts. Un premier toucher rapproche la vue, un second précise l\'endroit. Vous pouvez aussi choisir la zone dans la liste.':'Touchez une zone sur la silhouette ou choisissez-la dans la liste.'}</p>`}</div></div>`}
+    :`<p class="mut" style="margin-top:20px">${trois?'Touchez un point orange : la vue se rapproche et d\'autres points apparaissent pour préciser. Vous pouvez aussi toucher à côté des points. Un doigt fait tourner le corps, deux doigts zooment. La liste des zones reste disponible.':'Touchez une zone sur la silhouette ou choisissez-la dans la liste.'}</p>`}</div></div>`}
   // étape 2
   const z=ZONES[w.zone],pa=w.pi>=0?z.p[w.pi]:{n:w.custom||'Autre',q:[]};
   const sporty=!!(p.sport||pa.sport);
